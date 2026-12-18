@@ -1,0 +1,1 @@
+gcc -O3 -std=c99 -fopenmp -o openmp_timed openmp_timed.c -lm

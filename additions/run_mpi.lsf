@@ -1,0 +1,60 @@
+#!/bin/bash
+#BSUB -J mpi_timed
+#BSUB -n 20
+#BSUB -R "span[ptile=20]"
+#BSUB -W 00:30
+#BSUB -o mpi_timed_%J.out
+#BSUB -e mpi_timed_%J.err
+
+set -e
+set -o pipefail
+
+T="0.0001"
+K="20"
+SIZES=(512 832 1088)
+LENGTHS=("1.0" "3.14159265358979323846")
+NPROCS=20
+
+SRC="mpi_timed.c"
+EXE="./mpi_timed"
+TIMINGS="mpi_timings.txt"
+
+TIMES=(t_total t_init t_loop t_error t_comm t_comm_sendrecv t_comm_reduce t_copy_h2d t_copy_d2h t_finalize)
+
+: > "$TIMINGS"
+
+if [[ ! -x "$EXE" || "$SRC" -nt "$EXE" ]]; then
+    echo "Compiling $SRC ..." >&2
+    mpicc -O3 -std=c99 "$SRC" -lm -o "$EXE"
+fi
+
+for L in "${LENGTHS[@]}"; do
+    for N in "${SIZES[@]}"; do
+        FULL=$(mpirun -np "$NPROCS" "$EXE" "$N" "$L" "$T" "$K" 2>&1)
+        OUT=$(echo "$FULL" | grep -E '^t_total=')
+        ERR=$(echo "$FULL" | grep -E 'max_err=' | head -n1 | sed 's/.*max_err=//')
+        [[ -n "$OUT" ]] || { echo "RUN FAILED: N=$N L=$L procs=$NPROCS" >&2; exit 1; }
+        [[ -n "$ERR" ]] || echo "WARN: max_err not found for N=$N L=$L procs=$NPROCS" >&2
+
+        declare -A V=()
+        for kv in $OUT; do
+            V["${kv%%=*}"]="${kv#*=}"
+        done
+
+        {
+          echo "=================================================================="
+          echo "N=$N  L=$L  T=$T  K=$K  NP=$NPROCS  max_err=$ERR"
+          echo "------------------------------------------------------------------"
+          printf "%-16s %s\n" "variable" "value"
+          echo "------------------------------------------------------------------"
+          for t in "${TIMES[@]}"; do
+              printf "%-16s %s\n" "$t" "${V[$t]:-n/a}"
+          done
+          echo
+        } >> "$TIMINGS"
+
+        unset V
+    done
+done
+
+echo "Done. Results: $TIMINGS"

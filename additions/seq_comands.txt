@@ -1,0 +1,1 @@
+gcc -O3 -std=c99 -o seq_timed seq_timed.c -lm
